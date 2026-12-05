@@ -84,29 +84,34 @@ void ArmAnimator::poseArm(int arm, float inspect) {
     std::array<Quat, kBonesPerArm> local;
     local[kClavicle] = axisAngle(kZ, side * breath * 0.012f) * axisAngle(kX, breath * 0.008f);
     local[kUpperArm] =
-        axisAngle(kY, side * 0.06f + swayYaw_.value) *
+        axisAngle(kY, -side * (0.10f - lead * 0.09f) + swayYaw_.value) *
         axisAngle(kX, -0.68f + breath * 0.012f + bobY + bobX - swayPitch_.value -
                           away * 0.35f + lead * 0.10f);
-    local[kForearm] = axisAngle(kX, 1.40f - breath * 0.006f - bobX * 0.5f + lead * 0.18f) *
-                      axisAngle(kY, side * (0.20f + lead * 0.22f));
-
-    const float turn = lead * std::sin((inspectTime_ - 0.4f) * 2.6f) * 1.5f;
-    const float roll = side * s.wristRoll.value + turn;
-    // The twist bone takes part of the wrist roll to avoid a pinched wrist.
-    local[kForearmTwist] = axisAngle(kZ, roll * 0.55f);
+    // Inspect shows the palm first, then the back of the hand. Absolute targets within
+    // the anatomical range, so the result does not depend on the current pose.
+    const float showBack = smoothStep(1.4f, 2.1f, inspectTime_);
+    const float inspectRoll = -2.25f + 2.35f * showBack;
+    const float roll = side * (s.wristRoll.value + (inspectRoll - s.wristRoll.value) * lead);
+    // The roll is shared by forearm, twist bone and hand to avoid a pinched wrist.
+    local[kForearm] = axisAngle(kX, 1.40f - breath * 0.006f - bobX * 0.5f + lead * 0.12f) *
+                      axisAngle(kY, side * (0.07f + lead * 0.28f)) * axisAngle(kZ, roll * 0.30f);
+    local[kForearmTwist] = axisAngle(kZ, roll * 0.35f);
     local[kHand] = axisAngle(kY, side * s.wristYaw.value) *
-                   axisAngle(kX, -0.28f + s.wristPitch.value + std::sin(time_ * 1.1f + phase) * 0.018f) *
-                   axisAngle(kZ, roll * 0.45f);
+                   axisAngle(kX, -0.28f + s.wristPitch.value * (1.0f - lead) + lead * 0.30f +
+                                     std::sin(time_ * 1.1f + phase) * 0.018f) *
+                   axisAngle(kZ, roll * 0.35f);
 
     for (int f = 0; f < kFingers; ++f) {
         // Subtle idle motion, plus a travelling ripple during inspection.
         const float idle = std::sin(time_ * 1.3f + phase * 2.0f + f * 1.7f) * 0.025f;
         const float ripple =
-            lead * std::max(0.0f, std::sin(inspectTime_ * 7.0f - f * 0.85f)) * 0.75f;
+            showBack * lead * std::max(0.0f, std::sin(inspectTime_ * 7.0f - f * 0.85f)) * 0.45f;
         for (int j = 0; j < kSegments; ++j) {
             const int bone = fingerBone(f, j);
-            local[bone] = axisAngle(skeleton.bones[bone].flexAxis,
-                                    s.curl[f][j].value + idle + ripple);
+            // During inspection the fingers relax into a natural, slightly open hand.
+            const float natural = f == 0 ? 0.10f : 0.18f + 0.04f * f;
+            const float curl = s.curl[f][j].value + (natural - s.curl[f][j].value) * lead;
+            local[bone] = axisAngle(skeleton.bones[bone].flexAxis, curl + idle + ripple);
             if (j == 0)
                 local[bone] = axisAngle(kY, -side * s.spread[f].value) * local[bone];
         }
